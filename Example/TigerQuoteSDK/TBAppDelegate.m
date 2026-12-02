@@ -233,7 +233,7 @@ void CFSafeRelease(CFTypeRef cf) { // redefine this
     TBExampleConfig *exampleConfig = [[TBExampleConfig alloc] init];
 #if !TB_PUBLIC_EXAMPLE
     exampleConfig = [[TBInternalExampleConfig alloc] init];
-    TBSDK_LOG([TBLoginManager sharedInstance].sdkUserInfomationModel.external_client_id);
+//    TBSDK_LOG([TBLoginManager sharedInstance].sdkUserInfomationModel.external_client_id);
 #endif
     [exampleConfig updateUserInfoConfig];
 }
