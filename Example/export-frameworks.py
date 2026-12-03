@@ -1,81 +1,66 @@
 #!/usr/bin/env python3
-"""将 Demo 已安装的 SDK 框架导出为可通过 :path 集成的本地交付包。"""
+"""直接下载 Demo 对应版本的 Core 和所选变体，生成本地 SDK 交付 ZIP。"""
 import argparse
 import copy
 import glob
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
 
 PODS = {'standard': 'TigerTradingSDK', 'us': 'TigerTradingSDKUS'}
 CORE = 'TigerTradingSDKCore'
+SPECS_URL = 'https://raw.githubusercontent.com/tigerfintech/Specs/main/Specs'
 
 
-def installed_versions(example):
-    """只读解析锁文件，使用 Ruby 标准库读取 YAML，不执行 Pod 安装或网络请求。"""
-    lock = example / 'Podfile.lock'
-    if not lock.is_file():
-        raise ValueError('缺少 Podfile.lock，请先在外网的 Example 目录执行 pod install。')
-    ruby = "require 'yaml'; require 'json'; puts JSON.generate(YAML.safe_load(File.read(ARGV[0]), aliases: true))"
-    result = subprocess.run(['ruby', '-e', ruby, str(lock)], capture_output=True, text=True)
-    if result.returncode:
-        raise ValueError('无法解析 Podfile.lock，请确认 Ruby 可用且锁文件完整。')
-    versions = {}
-    data = json.loads(result.stdout)
-    for row in data['PODS']:
-        for entry in (row.keys() if isinstance(row, dict) else [row]):
-            match = re.fullmatch(r'([^ /]+)(?:/[^ ]+)? \(([^)]+)\)', entry)
-            if match:
-                name, version = match.groups()
-                if name in versions and versions[name] != version:
-                    raise ValueError('锁文件包含同一 Pod 的不同版本：' + name)
-                versions[name] = version
-    return versions, data.get('SPEC CHECKSUMS', {})
+def download(url, destination, checksum=None):
+    """流式下载本次文件；SDK ZIP 必须匹配规格中的 SHA256，失败不输出交付包。"""
+    digest = hashlib.sha256()
+    size = 0
+    request = urllib.request.Request(url, headers={'User-Agent': 'TigerTradingSDK-Demo'})
+    with urllib.request.urlopen(request, timeout=60) as response, destination.open('wb') as output:
+        for block in iter(lambda: response.read(1024 * 1024), b''):
+            size += len(block)
+            if checksum is None and size > 1024 * 1024:
+                raise ValueError('Podspec 大小异常，停止下载。')
+            digest.update(block)
+            output.write(block)
+    if checksum and digest.hexdigest() != checksum:
+        raise ValueError('下载 ZIP 的 SHA256 与 Podspec 不一致：' + destination.name)
 
 
-def read_spec(example, name, version, checksum=None, repos=None):
-    """优先读取安装规格；远端 Pod 从本机 Specs 读取，并按锁文件 SHA1 确认来源。"""
-    path = example / 'Pods/Local Podspecs' / (name + '.podspec.json')
-    candidates = [path] if path.is_file() else []
-    if not candidates or (checksum and hashlib.sha1(path.read_bytes()).hexdigest() != checksum):
-        # 直接查本地文件，不调用可能加载 CDN 源的 pod spec which，也不更新 Specs。
-        if not checksum:
-            raise ValueError('锁文件缺少规格 checksum：' + name)
-        repos = Path(repos or os.environ.get('CP_REPOS_DIR',
-            Path(os.environ.get('CP_HOME_DIR', str(Path.home() / '.cocoapods'))) / 'repos')).expanduser()
-        candidates = []
-        if repos.is_dir():
-            for repo in sorted(repos.iterdir()):
-                for pattern in (f'{name}/{version}/{name}.podspec*',
-                                f'Specs/{name}/{version}/{name}.podspec*',
-                                f'Specs/*/*/*/{name}/{version}/{name}.podspec*'):
-                    candidates.extend(repo.glob(pattern))
-        candidates = [p for p in candidates if p.is_file()
-                      and hashlib.sha1(p.read_bytes()).hexdigest() == checksum]
-    if not candidates:
-        raise ValueError('本机缺少与锁文件一致的规格：' + name + '；请在外网先安装依赖或用 --repos 指定本地 Specs。')
-    path = candidates[0]
-    if path.suffix == '.json':
-        spec = json.loads(path.read_text())
-    else:
-        completed = subprocess.run(['pod', 'ipc', 'spec', str(path), '--no-ansi'],
-                                   capture_output=True, text=True)
-        if completed.returncode:
-            raise ValueError('无法解析本地规格：' + name)
-        spec = json.loads(completed.stdout)
+def parse_spec(path):
+    """仅解析下载到本次临时目录的规格，不执行安装或维护共享 Specs/缓存。"""
+    completed = subprocess.run(['pod', 'ipc', 'spec', str(path), '--no-ansi'],
+                               capture_output=True, text=True)
+    if completed.returncode:
+        raise ValueError('无法解析 Podspec，请确认本机 CocoaPods 可用：' + path.name)
+    return json.loads(completed.stdout)
+
+
+def read_spec(work, name, version):
+    """从公开 Specs 获取指定 Pod、指定版本的规格，核对身份后使用其下载信息。"""
+    path = work / (name + '.podspec')
+    download(f'{SPECS_URL}/{name}/{version}/{name}.podspec', path)
+    spec = parse_spec(path)
     if spec.get('name') != name or str(spec.get('version')) != version:
-        raise ValueError('已安装规格与 Podfile.lock 版本不一致：' + name)
+        raise ValueError('远端 Podspec 名称或版本不一致：' + name)
     return spec
 
 
-def framework_paths(example, name, spec):
-    """按规格声明匹配 SDK 框架；不扫描整个 Pods，避免带入另一变体或第三方库。"""
-    root = (example / 'Pods' / name).resolve()
+def framework_paths(root, spec):
+    """按规格声明匹配下载包内的框架，不带入另一变体或第三方库。"""
+    root = root.resolve()
+    name = spec['name']
     if not root.is_dir():
         raise ValueError('缺少 SDK 下载目录：' + name)
     declarations = []
@@ -102,6 +87,28 @@ def framework_paths(example, name, spec):
     return found
 
 
+def extract_package(archive, destination):
+    """只解压到本次目录；拒绝越界路径、链接和重复条目，保留框架可执行权限。"""
+    with zipfile.ZipFile(archive) as package:
+        seen = set()
+        for member in package.infolist():
+            path = PurePosixPath(member.filename)
+            if (not path.parts or '\\' in member.filename or path.is_absolute() or '..' in path.parts
+                    or stat.S_ISLNK(member.external_attr >> 16) or str(path) in seen):
+                raise ValueError('ZIP 包含不安全路径、链接或重复文件。')
+            seen.add(str(path))
+            target = destination.joinpath(*path.parts)
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with package.open(member) as source, target.open('wb') as output:
+                    shutil.copyfileobj(source, output)
+                mode = (member.external_attr >> 16) & 0o777
+                if mode:
+                    target.chmod(mode)
+
+
 def local_spec(core, variant, version):
     """保留变体规格，合并 Core 的包外依赖；框架已合并，因此移除 Core Pod 依赖。"""
     result = copy.deepcopy(variant)
@@ -117,7 +124,7 @@ def local_spec(core, variant, version):
                 values = [requirements] if isinstance(requirements, str) else requirements
                 if name == CORE:
                     if any(value != '= ' + version and value != version for value in values):
-                        raise ValueError('Core 依赖版本与实际安装版本不一致。')
+                        raise ValueError('Core 依赖版本与导出版本不一致。')
                     continue
                 if name in PODS.values():
                     raise ValueError('SDK 规格包含非预期的变体依赖：' + name)
@@ -138,21 +145,16 @@ def export(args):
     """在本次临时目录准备框架，只将 ZIP 留在 Demo/exports，不覆盖已有 ZIP。"""
     example = Path(args.example).expanduser().resolve()
     variant_name = PODS[args.flavor]
-    versions, checksums = installed_versions(example)
-    version = versions.get(variant_name)
-    if not version or not re.fullmatch(r'\d+\.\d+\.\d+', version):
-        raise ValueError('未安装所选变体的三位版本：' + variant_name)
-    if versions.get(CORE) != version:
-        raise ValueError('Core 与所选变体版本不一致，请重新安装依赖。')
-    core = read_spec(example, CORE, version, checksums.get(CORE), getattr(args, 'repos', None))
-    variant = read_spec(example, variant_name, version, checksums.get(variant_name), getattr(args, 'repos', None))
-    specs = local_spec(core, variant, version)
-    frameworks = {}
-    for name, spec in ((CORE, core), (variant_name, variant)):
-        for filename, path in framework_paths(example, name, spec).items():
-            if filename in frameworks:
-                raise ValueError('Core 与变体包含同名框架：' + filename)
-            frameworks[filename] = path
+    version = getattr(args, 'version', None)
+    if not version:
+        metadata = example.parent / 'release.json'
+        if not metadata.is_file():
+            raise ValueError('缺少 Demo 的 release.json，请指定 --version x.y.z。')
+        version = json.loads(metadata.read_text()).get('sdk_version')
+    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError('导出版本必须使用三位数字。')
+    if not shutil.which('pod'):
+        raise ValueError('需要本机 CocoaPods 解析规格，但无需执行 pod install。')
     label = 'Standard' if args.flavor == 'standard' else 'US'
     export_dir = example.parent / 'exports'
     if export_dir.is_symlink():
@@ -163,13 +165,33 @@ def export(args):
         raise ValueError('ZIP 已存在，请先移走已有文件再导出：' + str(archive))
     export_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.sdk-framework-export-', dir=export_dir) as temporary:
-        stage = Path(temporary) / package_name
+        work = Path(temporary)
+        core = read_spec(work, CORE, version)
+        variant = read_spec(work, variant_name, version)
+        specs = local_spec(core, variant, version)
+        frameworks = {}
+        for group, spec in (('core', core), (args.flavor, variant)):
+            source = spec.get('source', {})
+            url, checksum = source.get('http', ''), source.get('sha256', '')
+            parsed = urllib.parse.urlsplit(url)
+            if (parsed.scheme != 'https' or parsed.hostname != 'mobile-ios.tigerfintech.com'
+                    or parsed.username or parsed.password or parsed.query or parsed.fragment
+                    or parsed.path != f'/TigerTradingSDK/{version}/{group}-{version}.zip'
+                    or not re.fullmatch(r'[0-9a-fA-F]{64}', checksum)):
+                raise ValueError('Podspec 中的 SDK 下载地址或 SHA256 不符合发布约定。')
+            archive_path = work / (group + '.zip')
+            print(f'下载并校验 {group}-{version}.zip', flush=True)
+            download(url, archive_path, checksum.lower())
+            unpacked = work / group
+            extract_package(archive_path, unpacked)
+            for filename, path in framework_paths(unpacked, spec).items():
+                if filename in frameworks:
+                    raise ValueError('Core 与变体包含同名框架：' + filename)
+                frameworks[filename] = path
+        stage = work / package_name
         (stage / 'Frameworks').mkdir(parents=True)
         for filename, path in sorted(frameworks.items()):
-            # copytree 保留各切片及资源；内部链接解引用，仅允许指向同一 XCFramework 内。
-            for child in path.rglob('*'):
-                if child.is_symlink() and not child.resolve().is_relative_to(path.resolve()):
-                    raise ValueError('框架内部链接指向交付范围以外：' + filename)
+            # 解压阶段已拒绝符号链接；保留框架各切片、资源及可执行权限。
             shutil.copytree(path, stage / 'Frameworks' / filename)
         # JSON 以单引号 heredoc 传给 CocoaPods，保留原规格字段和版本约束，不执行字符串插值。
         body = json.dumps(specs, ensure_ascii=False, indent=2)
@@ -188,12 +210,12 @@ def export(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--flavor', choices=PODS, required=True, help='明确导出 Standard 或 US')
-    parser.add_argument('--example', default=str(Path(__file__).resolve().parent), help='已执行 pod install 的 Example 目录')
-    parser.add_argument('--repos', help='可选：本机 CocoaPods Specs 仓库目录，默认使用 ~/.cocoapods/repos')
+    parser.add_argument('--example', default=str(Path(__file__).resolve().parent), help='Demo 的 Example 目录')
+    parser.add_argument('--version', help='可选：指定三位版本，默认读取 Demo 的 release.json')
     args = parser.parse_args()
     try:
         print(json.dumps(export(args), ensure_ascii=False, indent=2))
-    except (ValueError, OSError, KeyError, TypeError) as error:
+    except (ValueError, OSError, KeyError, TypeError, urllib.error.URLError, zipfile.BadZipFile) as error:
         parser.exit(1, '导出失败：' + str(error) + '\n')
 
 

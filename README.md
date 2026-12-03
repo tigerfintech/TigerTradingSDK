@@ -35,20 +35,21 @@ SDK 的隐私清单由其二进制及依赖提供。应用自身新增的功能�
 
 ## 导出 SDK 框架到内网
 
-在外网完成 `pod install` 后，在 `Example` 目录选择所需变体执行：
+在外网的 `Example` 目录选择所需变体执行，无需先执行 `pod install`：
 
 ```sh
 python3 export-frameworks.py --flavor standard
 # US 客户使用：python3 export-frameworks.py --flavor us
 ```
 
-脚本读取本次安装的 Podspec 和 Podfile.lock，合并 Core 与所选变体的全部 XCFramework，
+默认使用 Demo 根目录 `release.json` 中的 SDK 版本；可添加 `--version x.y.z` 指定版本，不自动追最新版本。
+脚本下载公开的 Core 和所选变体 Podspec，再按规格下载两个 SDK ZIP 并校验 SHA256，合并全部 XCFramework，
 固定生成 Demo 根目录下的 `exports/TigerTradingSDK-Standard-3.2.3.zip`
 （US 使用对应名称）。无需指定目录，只保留 ZIP，不留下解压目录。
 已有同名 ZIP 不会被覆盖，重复导出前请先移走旧 ZIP。
-脚本不安装依赖、不编译 SDK、不访问网络，也不修改 Demo 或 Pods。
-远端 Pod 的规格会从本机已下载的 Specs 文件读取，并核对锁文件 checksum；
-使用自定义 CocoaPods 仓库目录时可传入 `--repos /path/to/repos`。
+需要 Python 3.9+ 和本机已有的 CocoaPods（仅用 `pod ipc spec` 解析规格）。
+脚本不安装 Pods、不注册或更新 Specs 源、不编译 SDK，也不修改 Demo 源码或 Pods。
+下载失败时请检查外网连接；SHA256 不一致时停止导出，不使用校验失败的文件。
 
 将 ZIP 传入内网并解压，包内 `Frameworks/` 可用于手动添加框架；也可在客户工程的 Podfile 中使用：
 
