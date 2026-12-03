@@ -16,6 +16,7 @@ Podfile.local
 # 构建与验证产物
 build/
 DerivedData/
+exports/
 *.ipa
 *.dSYM/
 *.dSYM.zip

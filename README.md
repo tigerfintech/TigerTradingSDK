@@ -33,6 +33,33 @@ SDK 对设备架构、模拟器和系统版本的支持，以所用 SDK 的发�
 
 SDK 的隐私清单由其二进制及依赖提供。应用自身新增的功能与系统 API 使用，需按应用实际情况维护自己的隐私清单。
 
+## 导出 SDK 框架到内网
+
+在外网完成 `pod install` 后，在 `Example` 目录选择所需变体执行：
+
+```sh
+python3 export-frameworks.py --flavor standard
+# US 客户使用：python3 export-frameworks.py --flavor us
+```
+
+脚本读取本次安装的 Podspec 和 Podfile.lock，合并 Core 与所选变体的全部 XCFramework，
+固定生成 Demo 根目录下的 `exports/TigerTradingSDK-Standard-3.2.3.zip`
+（US 使用对应名称）。无需指定目录，只保留 ZIP，不留下解压目录。
+已有同名 ZIP 不会被覆盖，重复导出前请先移走旧 ZIP。
+脚本不安装依赖、不编译 SDK、不访问网络，也不修改 Demo 或 Pods。
+远端 Pod 的规格会从本机已下载的 Specs 文件读取，并核对锁文件 checksum；
+使用自定义 CocoaPods 仓库目录时可传入 `--repos /path/to/repos`。
+
+将 ZIP 传入内网并解压，包内 `Frameworks/` 可用于手动添加框架；也可在客户工程的 Podfile 中使用：
+
+```ruby
+pod 'TigerTradingSDK', :path => '/path/to/TigerTradingSDK-Standard-3.2.3'
+# US：pod 'TigerTradingSDKUS', :path => '/path/to/TigerTradingSDK-US-3.2.3'
+```
+
+包内 Podspec 已合并 Core 和变体的第三方依赖声明，不再下载远端 Core。
+此包只包含 SDK 框架，不包含第三方依赖；第三方依赖以包内 Podspec 为准，需在内网提前准备。
+
 ## 常见检查
 
 - **缺少 Pods 或模块**：在 `Example` 目录安装依赖，并打开 workspace。
