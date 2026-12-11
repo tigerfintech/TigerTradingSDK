@@ -9,6 +9,7 @@
 #import "TBViewController+TBDataSource.h"
 #import "TBCellModel.h"
 #if !TB_PUBLIC_EXAMPLE
+#import "TBViewController+TBInternalTestActions.h"
 #import "TBTokenManangerViewController.h"
 #endif
 #import "TBFunctionController.h"
@@ -519,6 +520,9 @@
 #if !TB_PUBLIC_EXAMPLE
     [self performDefaultMockLogin];
 #endif
+#endif
+#if !TB_PUBLIC_EXAMPLE
+    self.dataSource = [self.dataSource arrayByAddingObject:[self internalSceneCheckMenuItem]];
 #endif
 }
 

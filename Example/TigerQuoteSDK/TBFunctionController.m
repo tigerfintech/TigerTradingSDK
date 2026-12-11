@@ -176,13 +176,15 @@
 #pragma mark - UICollectionViewDelegate
 
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
-    [self dismissViewControllerAnimated:NO completion:^{
-        NSString *sectionTitle = self.sectionTitles[indexPath.section];
-        TBCellModel *model = self.dataSource[sectionTitle][indexPath.item];
-        if (model.action) {
-            model.action();
-        }
-    }];
+    NSString *sectionTitle = self.sectionTitles[indexPath.section];
+    TBCellModel *model = self.dataSource[sectionTitle][indexPath.item];
+    if (self.keepsPresentedAfterSelection) {
+        if (model.action) model.action();
+    } else {
+        [self dismissViewControllerAnimated:NO completion:^{
+            if (model.action) model.action();
+        }];
+    }
 }
 
 #pragma mark - UICollectionViewDelegateFlowLayout

@@ -19,27 +19,22 @@ import zipfile
 
 PODS = {'standard': 'TigerTradingSDK', 'us': 'TigerTradingSDKUS'}
 CORE = 'TigerTradingSDKCore'
-SPECS_URL = 'https://raw.githubusercontent.com/tigerfintech/Specs/main/Specs'
 
 
-def download(url, destination, checksum=None):
+def download(url, destination, checksum):
     """流式下载本次文件；SDK ZIP 必须匹配规格中的 SHA256，失败不输出交付包。"""
     digest = hashlib.sha256()
-    size = 0
     request = urllib.request.Request(url, headers={'User-Agent': 'TigerTradingSDK-Demo'})
     with urllib.request.urlopen(request, timeout=60) as response, destination.open('wb') as output:
         for block in iter(lambda: response.read(1024 * 1024), b''):
-            size += len(block)
-            if checksum is None and size > 1024 * 1024:
-                raise ValueError('Podspec 大小异常，停止下载。')
             digest.update(block)
             output.write(block)
-    if checksum and digest.hexdigest() != checksum:
-        raise ValueError('下载 ZIP 的 SHA256 与 Podspec 不一致：' + destination.name)
+    if digest.hexdigest() != checksum:
+        raise ValueError('下载 ZIP 的 SHA256 与 Podspec 不一致，请确认使用最新交付的 Demo：' + destination.name)
 
 
 def parse_spec(path):
-    """仅解析下载到本次临时目录的规格，不执行安装或维护共享 Specs/缓存。"""
+    """仅解析随 Demo 交付的规格，不执行安装或维护共享 Specs/缓存。"""
     completed = subprocess.run(['pod', 'ipc', 'spec', str(path), '--no-ansi'],
                                capture_output=True, text=True)
     if completed.returncode:
@@ -47,13 +42,14 @@ def parse_spec(path):
     return json.loads(completed.stdout)
 
 
-def read_spec(work, name, version):
-    """从公开 Specs 获取指定 Pod、指定版本的规格，核对身份后使用其下载信息。"""
-    path = work / (name + '.podspec')
-    download(f'{SPECS_URL}/{name}/{version}/{name}.podspec', path)
+def read_spec(directory, name, version):
+    """读取随 Demo 发布的规格，核对身份后使用其下载信息。"""
+    path = directory / (name + '.podspec')
+    if not path.is_file():
+        raise ValueError('缺少随 Demo 发布的 Podspec，请重新获取完整 Demo：' + path.name)
     spec = parse_spec(path)
     if spec.get('name') != name or str(spec.get('version')) != version:
-        raise ValueError('远端 Podspec 名称或版本不一致：' + name)
+        raise ValueError('本地 Podspec 名称或版本不一致，请使用目标版本的 Demo：' + name)
     return spec
 
 
@@ -166,8 +162,9 @@ def export(args):
     export_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.sdk-framework-export-', dir=export_dir) as temporary:
         work = Path(temporary)
-        core = read_spec(work, CORE, version)
-        variant = read_spec(work, variant_name, version)
+        directory = example.parent / 'SDKSpecs'
+        core = read_spec(directory, CORE, version)
+        variant = read_spec(directory, variant_name, version)
         specs = local_spec(core, variant, version)
         frameworks = {}
         for group, spec in (('core', core), (args.flavor, variant)):
@@ -211,7 +208,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--flavor', choices=PODS, required=True, help='明确导出 Standard 或 US')
     parser.add_argument('--example', default=str(Path(__file__).resolve().parent), help='Demo 的 Example 目录')
-    parser.add_argument('--version', help='可选：指定三位版本，默认读取 Demo 的 release.json')
+    parser.add_argument('--version', help='可选：必须与随 Demo 交付的规格版本一致')
     args = parser.parse_args()
     try:
         print(json.dumps(export(args), ensure_ascii=False, indent=2))

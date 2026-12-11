@@ -101,8 +101,7 @@ static NSTimeInterval const kTBDemoQuotePushInterval = 1.5;
         if (component == TigerTradingSDKQuoteComponentTypeTradePageAskBid) {
             [models addObject:[self mockAskBidQuoteForContract:contract]];
         } else {
-            [models addObjectsFromArray:[self mockQuotesForContract:contract
-                                                          fullDepth:(component == NSNotFound)]];
+            [models addObjectsFromArray:[self mockQuotesForContract:contract component:component]];
         }
     }
     return models;
@@ -118,32 +117,40 @@ static NSTimeInterval const kTBDemoQuotePushInterval = 1.5;
     return quote;
 }
 
-/// 造一组假行情。下单页行情条按交易时段分行展示，同一个 symbol 要按 tag 分别回传盘中、盘后两条，
-/// SDK 靠 tag 把每条行情落到对应的那一行
-/// fullDepth 为 YES 时档位给满（调用方没声明组件，回传全量让各组件自取），
-/// 否则只给买卖一档 —— 行情条这一路只用得上第一档
+/// 期权频道按标的展示盘中快照；下单页行情条按 tag 分行展示盘中、盘后行情。
 - (NSArray<TigerTradingContractQuoteModel *> *)mockQuotesForContract:(TigerTradingContractInfoModel *)contract
-                                                           fullDepth:(BOOL)fullDepth {
+                                                           component:(NSInteger)component {
     NSNumber *nowTimestamps = @([[NSDate date] timeIntervalSince1970] * 1000);
-    // 每次取数价格都抖一下，长连接推送时能直观看出界面确实在刷新
-    double regularPrice = 100 + ((double)arc4random_uniform(201) / 100.0 - 1.0);
-    double postPrice = regularPrice + 1;
+    // 用标的首字母固定涨跌方向（例如 DIA 跌、SPY 涨），价格仍随推送小幅波动。
+    NSString *symbol = contract.symbol;
+    BOOL isDeclining = symbol.length > 0 && [symbol characterAtIndex:0] % 2 == 0;
+    double direction = isDeclining ? -1.0 : 1.0;
+    double previousClose = 100.0;
+    double regularPrice = previousClose + direction * (1.0 + arc4random_uniform(201) / 100.0);
 
     TigerTradingContractQuoteModel *regular = [[TigerTradingContractQuoteModel alloc] init];
     regular.symbol = contract.symbol;
     regular.market = contract.market;
     regular.secType = contract.secType;
     regular.latestPrice = @(regularPrice);
-    regular.priceChange = @(regularPrice - 80);
-    regular.preClose = @80;
+    regular.priceChange = @(regularPrice - previousClose);
+    regular.preClose = @(previousClose);
     regular.total = @10;
-    regular.prices = @[@100, @120, @100, @80, @(regularPrice)];
+    regular.prices = @[@(previousClose), @(previousClose + direction * 1.5),
+                       @(previousClose + direction * 0.5), @(regularPrice)];
     regular.status = @"盘中";
     regular.tag = @"regular";
     regular.tradingTime = @"16:00 EDT";
     regular.tradingTimestamps = nowTimestamps;
+    if (component == TigerTradingSDKQuoteComponentTypeOptionChannelMarketTrends ||
+        component == TigerTradingSDKQuoteComponentTypeOptionChannelExpireOptions) {
+        return @[regular];
+    }
+
+    BOOL fullDepth = component == NSNotFound;
     regular.askBids = fullDepth ? [self mockAskBidsWithBasePrice:regularPrice] : [self mockLevel1WithBasePrice:regularPrice];
 
+    double postPrice = regularPrice + 1;
     TigerTradingContractQuoteModel *post = [[TigerTradingContractQuoteModel alloc] init];
     post.symbol = contract.symbol;
     post.market = contract.market;
@@ -157,7 +164,8 @@ static NSTimeInterval const kTBDemoQuotePushInterval = 1.5;
     post.tradingTimestamps = nowTimestamps;
     post.askBids = fullDepth ? [self mockAskBidsWithBasePrice:postPrice] : [self mockLevel1WithBasePrice:postPrice];
 
-    return @[regular, post];
+    // 短链没有组件标记。期权频道按 symbol 取最后一条，下单页仍按 tag 识别两个时段。
+    return fullDepth ? @[post, regular] : @[regular, post];
 }
 
 /// 造买卖一档，跟着实时行情回传 —— 下单页的买卖一档行、表头、限价单填价都读它。

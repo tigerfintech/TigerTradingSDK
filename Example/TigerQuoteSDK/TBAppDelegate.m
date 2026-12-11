@@ -128,10 +128,10 @@
     [[NSUserDefaults standardUserDefaults] setObject:@([exampleConfig languageDebugEnabled]) forKey:@"LanguageDebugUserDefaultsKey"];
     
 #if DEBUG
-    NSString *injectionBundlePath = [exampleConfig injectionBundlePath];
-    if (injectionBundlePath.length > 0) {
-        [[NSBundle bundleWithPath:injectionBundlePath] load];
-    }
+//    NSString *injectionBundlePath = [exampleConfig injectionBundlePath];
+//    if (injectionBundlePath.length > 0) {
+//        [[NSBundle bundleWithPath:injectionBundlePath] load];
+//    }
 #endif
 
     // UI Test 模式：注册日志导出通知

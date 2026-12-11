@@ -501,6 +501,11 @@
         UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"跳转的市场"
                                                                                  message:nil
                                                                           preferredStyle:UIAlertControllerStyleAlert];
+        void (^openMarketPageBlock)(NSString *) = ^(NSString *market) {
+            [alertController dismissViewControllerAnimated:YES completion:^{
+                [TigerTradingQuoteManager openQuotePageViewControllerWithMarket:market fromViewController:self];
+            }];
+        };
         UIAlertAction *cancelAction = [UIAlertAction actionWithTitle:@"取消"
                                                                style:UIAlertActionStyleCancel
                                                              handler:^(UIAlertAction * _Nonnull action) {
@@ -510,22 +515,28 @@
         UIAlertAction *usConfirmAction = [UIAlertAction actionWithTitle:@"US"
                                                                   style:UIAlertActionStyleDefault
                                                                 handler:^(UIAlertAction * _Nonnull action) {
-            [TigerTradingQuoteManager openQuotePageViewControllerWithMarket:TigerTradingMarketUS fromViewController:self];
+            openMarketPageBlock(TigerTradingMarketUS);
         }];
         UIAlertAction *hkConfirmAction = [UIAlertAction actionWithTitle:@"HK"
                                                                   style:UIAlertActionStyleDefault
                                                                 handler:^(UIAlertAction * _Nonnull action) {
-            [TigerTradingQuoteManager openQuotePageViewControllerWithMarket:TigerTradingMarketHK fromViewController:self];
+            openMarketPageBlock(TigerTradingMarketHK);
         }];
         UIAlertAction *sgConfirmAction = [UIAlertAction actionWithTitle:@"SG"
                                                                   style:UIAlertActionStyleDefault
                                                                 handler:^(UIAlertAction * _Nonnull action) {
-            [TigerTradingQuoteManager openQuotePageViewControllerWithMarket:TigerTradingMarketSG fromViewController:self];
+            openMarketPageBlock(TigerTradingMarketSG);
+        }];
+        UIAlertAction *cnConfirmAction = [UIAlertAction actionWithTitle:@"CN"
+                                                                  style:UIAlertActionStyleDefault
+                                                                handler:^(UIAlertAction * _Nonnull action) {
+            openMarketPageBlock(TigerTradingMarketCN);
         }];
         [alertController addAction:cancelAction];
         [alertController addAction:usConfirmAction];
         [alertController addAction:hkConfirmAction];
         [alertController addAction:sgConfirmAction];
+        [alertController addAction:cnConfirmAction];
         [self presentViewController:alertController animated:YES completion:nil];
     }];
 

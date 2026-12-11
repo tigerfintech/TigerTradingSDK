@@ -1,6 +1,6 @@
 # TigerTradingSDK Demo
 
-本示例使用 SDK **3.2.4**，最低支持 iOS 15。Standard 和 US 共用一份源码、资源及配置入口，分别集成对应的公开 SDK。
+本示例使用 SDK **3.2.5**，最低支持 iOS 15。Standard 和 US 共用一份源码、资源及配置入口，分别集成对应的公开 SDK。
 
 | 版本 | Target | Scheme | Pod |
 | --- | --- | --- | --- |
@@ -42,20 +42,20 @@ python3 export-frameworks.py --flavor standard
 # US 客户使用：python3 export-frameworks.py --flavor us
 ```
 
-默认使用 Demo 根目录 `release.json` 中的 SDK 版本；可添加 `--version x.y.z` 指定版本，不自动追最新版本。
-脚本下载公开的 Core 和所选变体 Podspec，再按规格下载两个 SDK ZIP 并校验 SHA256，合并全部 XCFramework，
-固定生成 Demo 根目录下的 `exports/TigerTradingSDK-Standard-3.2.4.zip`
+脚本使用 Demo 根目录 `release.json` 中的 SDK 版本，并读取随包交付的 `SDKSpecs/`。
+导出只需访问 SDK CDN，无需访问 GitHub；脚本按规格下载 Core 和所选变体的 ZIP，再校验 SHA256 并合并 XCFramework，
+固定生成 Demo 根目录下的 `exports/TigerTradingSDK-Standard-3.2.5.zip`
 （US 使用对应名称）。无需指定目录，只保留 ZIP，不留下解压目录。
 已有同名 ZIP 不会被覆盖，重复导出前请先移走旧 ZIP。
 需要 Python 3.9+ 和本机已有的 CocoaPods（仅用 `pod ipc spec` 解析规格）。
 脚本不安装 Pods、不注册或更新 Specs 源、不编译 SDK，也不修改 Demo 源码或 Pods。
-下载失败时请检查外网连接；SHA256 不一致时停止导出，不使用校验失败的文件。
+下载失败时请检查 CDN 连通性。若同一版本重新发布，请重新获取该版本的 Demo；SHA256 不一致时脚本会停止导出。
 
 将 ZIP 传入内网并解压，包内 `Frameworks/` 可用于手动添加框架；也可在客户工程的 Podfile 中使用：
 
 ```ruby
-pod 'TigerTradingSDK', :path => '/path/to/TigerTradingSDK-Standard-3.2.4'
-# US：pod 'TigerTradingSDKUS', :path => '/path/to/TigerTradingSDK-US-3.2.4'
+pod 'TigerTradingSDK', :path => '/path/to/TigerTradingSDK-Standard-3.2.5'
+# US：pod 'TigerTradingSDKUS', :path => '/path/to/TigerTradingSDK-US-3.2.5'
 ```
 
 包内 Podspec 已合并 Core 和变体的第三方依赖声明，不再下载远端 Core。
