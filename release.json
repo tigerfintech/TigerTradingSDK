@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "sdk_version": "3.2.5",
-  "tag": "3.2.5",
+  "sdk_version": "3.2.6",
+  "tag": "3.2.6",
   "minimum_ios": "15.0",
   "variants": [
     {
