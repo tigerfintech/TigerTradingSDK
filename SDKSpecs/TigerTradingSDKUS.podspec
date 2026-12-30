@@ -1,5 +1,5 @@
 Pod::Spec.new do |s|
-  version = "3.2.7"
+  version = "3.2.8"
   artifact_base_url = "https://mobile-ios.tigerfintech.com/TigerTradingSDK"
 
   s.name = "TigerTradingSDKUS"
@@ -10,8 +10,8 @@ Pod::Spec.new do |s|
   s.license = { :type => 'MIT', :file => 'LICENSE' }
   s.author = { 'Tiger Fintech' => 'ios@tigerfintech.com' }
   s.source = {
-    :http => "#{artifact_base_url}/#{version}/us-3.2.7.zip",
-    :sha256 => "d112cbb772402f25cf6656726aa0551ad05eea2ee391a15c0df019a94325cd41",
+    :http => "#{artifact_base_url}/#{version}/us-3.2.8.zip",
+    :sha256 => "a5bfedec0214fea13a0ae0761316e023982258ec4f511abc588b89af1a06f066",
   }
 
   s.platform = :ios, '13.0'
